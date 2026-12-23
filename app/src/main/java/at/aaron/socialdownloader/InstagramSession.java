@@ -40,12 +40,53 @@ final class InstagramSession implements Closeable {
         }
         return rows.toString();
     }
+    private static String message(Exception error) {
+        return String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT);
+    }
+    static boolean blocked(Exception error) {
+        String m=message(error);
+        return m.contains("http error 429") || m.contains("rate-limit") || m.contains("rate limit") ||
+            m.contains("captcha") || m.contains("challenge_required") || m.contains("checkpoint_required") ||
+            m.contains("drm");
+    }
     static boolean loginRequired(Exception error) {
-        String m=String.valueOf(error.getMessage()).toLowerCase(java.util.Locale.ROOT);
-        if(m.contains("429") || m.contains("rate-limit") || m.contains("captcha") || m.contains("drm") || m.contains("private"))
-            return false;
+        if(blocked(error))return false;
+        String m=message(error);
         return m.contains("login required") || m.contains("you need to log in") || m.contains("log in to") ||
-            m.contains("login is required") || m.contains("authentication required") || m.contains("http error 401");
+            m.contains("login is required") || m.contains("authentication required") || m.contains("http error 401") ||
+            m.contains("sign in to") || m.contains("only available for registered users") ||
+            m.contains("requires login") || m.contains("redirected to the login page");
+    }
+    static boolean retryWithAccount(Exception error) {
+        if(blocked(error))return false;
+        String m=message(error);
+        return loginRequired(error) || m.contains("empty media response") ||
+            m.contains("keine herunterladbaren medien") || m.contains("no video in this post") ||
+            m.contains("no video formats found");
+    }
+    static String searchFailure(Exception error,boolean authenticated) {
+        if(!authenticated || blocked(error))return DownloadService.safeFailure(error);
+        String m=message(error);
+        if(m.contains("bei instagram anmelden"))return "Bei Instagram anmelden und erneut versuchen.";
+        if(loginRequired(error) || m.contains("account cookies are no longer valid"))
+            return "Instagram hat die Sitzung nicht akzeptiert.";
+        if(m.contains("http error 403") || m.contains("http error 404"))
+            return "Instagram gibt den Beitrag auch mit Anmeldung nicht frei.";
+        if(m.contains("socket") || m.contains("timed out") || m.contains("unknownhost"))
+            return DownloadService.safeFailure(error);
+        return "Auch mit Instagram-Anmeldung keine Medien gefunden.";
+    }
+    static String webCookieHeader(String url) {
+        String canonical=post(url);
+        if(canonical.isEmpty() || !canonical.equals(url))return "";
+        String rows=jarRows(WEB,CookieManager.getInstance().getCookie(canonical));
+        if(!rows.contains("\tsessionid\t"))return "";
+        var pairs=new java.util.ArrayList<String>();
+        for(String row:rows.split("\n")) {
+            String[] fields=row.split("\t");
+            if(fields.length==7)pairs.add(fields[5]+"="+fields[6]);
+        }
+        return String.join("; ",pairs);
     }
     static boolean usable() {
         return jarRows(WEB,CookieManager.getInstance().getCookie("https://"+WEB+"/")).contains("\tsessionid\t");

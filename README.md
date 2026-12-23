@@ -36,7 +36,8 @@ werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vo
   speichert keine Passwörter und liest keine Sitzungen aus Chrome. Nur für einen
   bewusst gestarteten Versuch mit Anmeldung wird die Instagram-Sitzung lokal an
   den Extraktor übergeben. Unter „Konten“ kann man sich auch vorher anmelden.
-  Bei einer klaren Login-Anforderung wird dann einmal mit Sitzung erneut gesucht.
+  Bei einer Login-Anforderung oder einer leeren Medienantwort wird mit dieser
+  Sitzung einmal erneut gesucht.
   „Abmelden“ entfernt die Web-Sitzung aus der App.
   Andere Plattformen verwenden weiterhin die öffentliche Suche. Private oder
   DRM-geschützte Inhalte werden nicht als unterstützt ausgewiesen.

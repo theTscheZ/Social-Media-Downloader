@@ -20,12 +20,16 @@ public class InstagramSessionTest {
         assertFalse(InstagramSession.webPage("https://i.instagram.com/p/abc"));
         assertFalse(InstagramSession.webPage("https://www.instagram.com:9999/p/abc"));
     }
-    @Test public void onlyAuthenticationErrorsTriggerAutomaticReuse() {
+    @Test public void retriesLoginAndEmptyMediaButNotActualBlocks() {
         assertTrue(InstagramSession.loginRequired(new Exception("Login required")));
         assertTrue(InstagramSession.loginRequired(new Exception("HTTP Error 401")));
         assertFalse(InstagramSession.loginRequired(new Exception("HTTP Error 403")));
         assertFalse(InstagramSession.loginRequired(new Exception("HTTP Error 429: Login required")));
-        assertFalse(InstagramSession.loginRequired(new Exception("Private post: login required")));
+        assertTrue(InstagramSession.loginRequired(new Exception("Only available for registered users")));
+        assertTrue(InstagramSession.retryWithAccount(new Exception("Instagram sent an empty media response")));
+        assertTrue(InstagramSession.retryWithAccount(new Exception("Keine herunterladbaren Medien gefunden.")));
+        assertFalse(InstagramSession.retryWithAccount(new Exception("HTTP Error 429: empty media response")));
+        assertFalse(InstagramSession.retryWithAccount(new Exception("HTTP Error 403")));
         assertFalse(InstagramSession.loginRequired(new Exception("Login required; CAPTCHA")));
     }
 }

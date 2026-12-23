@@ -56,6 +56,7 @@ final class Engine {
         if (!kind.isEmpty()) return Collections.singletonList(new Item(label(url),url,url,kind,0,"Originaldatei"));
         List<Item> structured = Collections.emptyList();
         String host = URI.create(url).getHost().toLowerCase(Locale.ROOT);
+        boolean instagram=!InstagramSession.post(url).isEmpty();
         if (!authenticated && (host.equals("instagram.com") || host.endsWith(".instagram.com") ||
             host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com"))) {
             try { structured = photos(url); } catch (Exception ignored) {}
@@ -66,6 +67,7 @@ final class Engine {
             init(c);
             var q = request(url).addOption("--dump-single-json").addOption("--skip-download")
                 .addOption("--playlist-end","50");
+            if(instagram)q.addOption("--ignore-no-formats-error");
             JSONObject o;
             try(InstagramSession session=InstagramSession.open(c,url,authenticated)) {
                 if(session.cookieFile!=null)q.addOption("--cookies",session.cookieFile.getAbsolutePath());
@@ -73,22 +75,23 @@ final class Engine {
             }
             ArrayList<Item> choices = new ArrayList<>();
             JSONArray entries = o.optJSONArray("entries");
-            if (entries == null) addMedia(choices,o,url,0);
+            if (entries == null) addMedia(choices,o,url,0,instagram);
             else for (int i=0;i<entries.length();i++) {
                 JSONObject entry = entries.optJSONObject(i);
-                if (entry != null) addMedia(choices, entry, url, entry.optInt("playlist_index", i+1));
+                if (entry != null) addMedia(choices, entry, url, entry.optInt("playlist_index", i+1),instagram);
             }
             if (!choices.isEmpty()) return authenticated?choices.stream().map(Item::usingInstagramSession).collect(java.util.stream.Collectors.toList()):choices;
         } catch (Exception e) { extractionError = e; }
-        if (!authenticated && structured.isEmpty()) {
-            try { structured = photos(url); } catch (Exception ignored) {}
+        if (structured.isEmpty() && (!authenticated || (extractionError==null ||
+            InstagramSession.retryWithAccount(extractionError) && !InstagramSession.loginRequired(extractionError)))) {
+            try { structured = photos(url,authenticated); } catch (Exception ignored) {}
         }
         if (!structured.isEmpty()) return structured;
         if (extractionError != null) throw extractionError;
         throw new IOException("Keine herunterladbaren Medien gefunden.");
     }
 
-    private static void addMedia(List<Item> list, JSONObject o, String source, int index) {
+    private static void addMedia(List<Item> list, JSONObject o, String source, int index,boolean instagram) {
         if (o.optBoolean("has_drm") || o.optString("availability").equals("private")) return;
         String link = o.optString("url");
         String kind = "video";
@@ -100,6 +103,12 @@ final class Engine {
             }
         }
         JSONArray formats = o.optJSONArray("formats");
+        if(instagram && (formats==null || formats.length()==0) &&
+            (!Links.isHttps(link) || !Arrays.asList("video","audio").contains(Links.kind(link)))) {
+            String image=instagramPhoto(o,source);
+            if(!image.isEmpty())list.add(new Item(o.optString("title","Bild"),source,image,"image",0,"Originaldatei"));
+            return;
+        }
         int height = 0;
         if (formats != null) for(int i=0;i<formats.length();i++) {
             JSONObject f = formats.optJSONObject(i);
@@ -109,15 +118,54 @@ final class Engine {
             height > 0 ? "Bis " + height + "p verfügbar" : "Beste verfügbare Qualität"));
     }
 
+    static String instagramPhoto(JSONObject media,String source) {
+        String post=InstagramSession.post(source);
+        if(post.isEmpty() || !URI.create(post).getPath().startsWith("/p/") ||
+            media.optDouble("duration",0)>0 || media.optBoolean("has_drm"))return "";
+        JSONArray thumbs=media.optJSONArray("thumbnails");
+        if(thumbs==null)return "";
+        String best="";
+        long area=-1;
+        for(int i=0;i<thumbs.length();i++) {
+            JSONObject t=thumbs.optJSONObject(i);
+            if(t==null)continue;
+            String url=t.optString("url");
+            if(!instagramImageUrl(url))continue;
+            long score=(long)Math.max(1,t.optInt("width",1))*Math.max(1,t.optInt("height",1));
+            if(score>area){area=score;best=url;}
+        }
+        return best;
+    }
+
+    private static boolean instagramImageUrl(String url) {
+        if(!Links.isHttps(url)||!"image".equals(Links.kind(url)))return false;
+        String host=URI.create(url).getHost().toLowerCase(Locale.ROOT);
+        return host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net");
+    }
+
     static String label(String url) {
         String p = URI.create(url).getPath();
         String name = p.substring(p.lastIndexOf('/')+1);
         return name.trim().isEmpty() ? "Medium" : name;
     }
 
-    private static List<Item> photos(String source) throws Exception {
-        Document d = Jsoup.connect(source).timeout(8500).maxBodySize(3_000_000)
-            .followRedirects(false).userAgent("MediaDownloader/0.1").get();
+    private static List<Item> photos(String source) throws Exception {return photos(source,false);}
+    private static List<Item> photos(String source, boolean authenticated) throws Exception {
+        var request=Jsoup.connect(source).timeout(8500).maxBodySize(3_000_000)
+            .followRedirects(false).userAgent("MediaDownloader/0.1");
+        if(authenticated) {
+            String cookies=InstagramSession.webCookieHeader(source);
+            if(cookies.isEmpty())return Collections.emptyList();
+            request.header("Cookie",cookies);
+        }
+        var response=request.execute();
+        if(response.statusCode()!=200)return Collections.emptyList();
+        Document d=response.parse();
+        if(authenticated) {
+            String page=InstagramSession.post(d.select("link[rel=canonical]").attr("href"));
+            if(page.isEmpty())page=InstagramSession.post(d.select("meta[property=og:url]").attr("content"));
+            if(!source.replaceFirst("/$","").equals(page.replaceFirst("/$","")))return Collections.emptyList();
+        }
         Element tiktok=d.getElementById("__UNIVERSAL_DATA_FOR_REHYDRATION__");
         if(tiktok!=null && URI.create(source).getHost().endsWith("tiktok.com")) {
             try {
@@ -166,10 +214,11 @@ final class Engine {
                 } else if(obj instanceof String s) addPhoto(items,title,source,s);
             } catch(JSONException ignored) {}
         }
-        if (items.isEmpty()) {
+        if (items.isEmpty() && !authenticated) {
             for(Element e:d.select("meta[property=og:image:secure_url],meta[property=og:image]"))
                 addPhoto(items,title,source,e.attr("content"));
         }
+        if(authenticated)items.entrySet().removeIf(x->!instagramImageUrl(x.getKey()));
         return new ArrayList<>(items.values());
     }
     private static JSONObject walk(JSONObject root,String... keys) {
