@@ -10,6 +10,9 @@ die du herunterladen darfst. Keine Cloud, kein Konto für die App.
 4. Im Verlauf laufende Downloads pausieren, wiederholen oder fortsetzen.
    Fertige Dateien liegen unter **Downloads / Media Downloader**.
    Entfernen aus dem Verlauf löscht die fertige Datei nicht.
+   „Verlauf pausieren“ lässt neue Downloads weiterlaufen, ohne sie im Verlauf
+   zu speichern. Bestehende Einträge bleiben unverändert. Downloads ohne
+   Verlauf können nach einem erzwungenen App-Stopp nicht fortgesetzt werden.
 
 Das automatische Einfügen ist standardmäßig aus und liest die Zwischenablage
 nur bei aktivem App-Fenster. Audio wird in seinem verfügbaren Format gespeichert,

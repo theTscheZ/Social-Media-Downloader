@@ -140,17 +140,23 @@ public final class MainActivity extends Activity {
         }
         count=text("",13,DIM,false);c.addView(count);
         c.addView(button("Auswahl herunterladen",true,()->{
-            int queued=0;
+            int selected=0,hiddenInvalid=0;
+            boolean recordInHistory=!Jobs.historyPaused(this);
             for(int i=0;i<selections.size();i++)if(selections.get(i).isChecked()){
-                Jobs.add(this,items.get(i),audioOnly);queued++;
+                selected++;
+                if(!Jobs.add(this,items.get(i),audioOnly,recordInHistory) && !recordInHistory)hiddenInvalid++;
             }
-            if(queued==0){toast("Wähle mindestens ein Medium.");return;}
+            if(selected==0){toast("Wähle mindestens ein Medium.");return;}
+            if(hiddenInvalid>0)toast("Bilder und GIFs haben keine Tonspur.");
+            if(hiddenInvalid==selected)return;
             if(Build.VERSION.SDK_INT>=33 && !getPreferences(0).getBoolean("notificationPrompt",false) &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
                 getPreferences(0).edit().putBoolean("notificationPrompt",true).apply();
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},40);
             }
-            DownloadService.kick(this);tabs(true);
+            DownloadService.kick(this);
+            if(recordInHistory)tabs(true);
+            else if(hiddenInvalid==0)toast("Download ohne Verlauf eingereiht.");
         }),full());
         updateCount();
     }
@@ -162,14 +168,19 @@ public final class MainActivity extends Activity {
     private void renderQueue() {
         if(!viewingHistory || entries==null)return;
         List<Jobs.Job> jobs=Jobs.read(this);
+        jobs.removeIf(j->!j.recordInHistory);
+        boolean historyPaused=Jobs.historyPaused(this);
         boolean paused=DownloadService.paused(this);
-        StringBuilder s=new StringBuilder().append(paused);
+        StringBuilder s=new StringBuilder().append(paused).append(historyPaused);
         for(Jobs.Job j:jobs)s.append(j.id).append(j.status).append(j.progress);
         if(lastHistory.contentEquals(s))return;lastHistory=s.toString();
         entries.removeAllViews();
         LinearLayout head=card();entries.addView(head);
         head.addView(text("Downloadverlauf",21,FG,true));
         head.addView(text("Fertige Dateien: Downloads / Media Downloader",13,DIM,false));
+        head.addView(button(historyPaused?"Verlauf fortsetzen":"Verlauf pausieren",false,()->{
+            Jobs.setHistoryPaused(this,!historyPaused);renderQueue();
+        }));
         head.addView(button(paused?"Warteschlange fortsetzen":"Warteschlange pausieren",false,()->{
             if(paused) {
                 for(Jobs.Job j:Jobs.read(this))if("paused".equals(j.status) && "Warteschlange pausiert".equals(j.note)){

@@ -73,7 +73,7 @@ public final class DownloadService extends Service {
         nm.notify(43,notification(j.item.title(),j.progress));
         worker.execute(() -> {
             String result="",error="";
-            File dir=new File(getFilesDir(),"transfers/"+j.id);
+            File dir=Jobs.transferDir(this,j);
             dir.mkdirs();
             try {
                 int[] last={-10};
@@ -96,7 +96,10 @@ public final class DownloadService extends Service {
                 j.uri=uri;j.note=flag.get() && paused(this) && uri.isEmpty()?"Warteschlange pausiert":note;
                 j.status=!uri.isEmpty()?"done":flag.get()?"paused":"failed";
                 if("done".equals(j.status))j.progress=100;
-                active="";Jobs.save(this);if(!destroyed)next();
+                active="";
+                if(!j.recordInHistory && !"paused".equals(j.status)) Jobs.remove(this,j);
+                else Jobs.save(this);
+                if(!destroyed)next();
             });
         });
     }
