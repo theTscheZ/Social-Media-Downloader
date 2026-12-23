@@ -93,15 +93,14 @@ public final class MainActivity extends Activity {
             if(x)paste(true);
         });
         card.addView(button("Medien suchen",true,this::inspect),full());
-        status=text("Kein Login für öffentlich abrufbare Medien nötig.",13,DIM,false);card.addView(status);
+        status=text("",13,DIM,false);status.setVisibility(View.GONE);card.addView(status);
         results=column(9);home.addView(results);
-        home.addView(text("Speichere nur Medien, die du herunterladen darfst.",12,DIM,false));
     }
     private void inspect() {
         if(inspecting) return;
         String s=Links.fromText(link.getText());
         if(s.isEmpty()){link.setError("Füge einen gültigen HTTPS-Link ein.");return;}
-        link.setText(s);inspecting=true;results.removeAllViews();status.setText("Suche Medien …");status.setTextColor(DIM);
+        link.setText(s);inspecting=true;results.removeAllViews();status.setVisibility(View.VISIBLE);status.setText("Suche Medien …");status.setTextColor(DIM);
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(link.getWindowToken(),0);
         resolver.execute(() -> {
             try {
