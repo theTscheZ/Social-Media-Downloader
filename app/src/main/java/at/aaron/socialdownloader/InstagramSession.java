@@ -5,14 +5,14 @@ import android.webkit.CookieManager;
 import java.io.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.Set;
+import java.util.Arrays;
+import java.util.List;
 
 final class InstagramSession implements Closeable {
     static final String LOGIN = "https://www.instagram.com/accounts/login/";
     private static final String WEB = "www.instagram.com";
     private static final String API = "i.instagram.com";
-    private static final Set<String> AUTH = Set.of("sessionid", "csrftoken", "ds_user_id");
+    private static final List<String> AUTH = Arrays.asList("sessionid", "csrftoken", "ds_user_id");
     final File cookieFile;
 
     private InstagramSession(File cookieFile) { this.cookieFile=cookieFile; }
@@ -59,7 +59,9 @@ final class InstagramSession implements Closeable {
         String api=jarRows(API,cm.getCookie("https://"+API+"/"));
         File f=File.createTempFile("ig-session-",".txt",c.getCacheDir());
         try {
-            Files.writeString(f.toPath(),"# Netscape HTTP Cookie File\n"+web+api,StandardCharsets.UTF_8);
+            try(var out=new FileOutputStream(f)) {
+                out.write(("# Netscape HTTP Cookie File\n"+web+api).getBytes(StandardCharsets.UTF_8));
+            }
             return new InstagramSession(f);
         } catch(IOException | RuntimeException e) {
             f.delete();
