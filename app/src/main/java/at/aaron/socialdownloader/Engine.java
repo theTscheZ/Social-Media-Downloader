@@ -18,19 +18,24 @@ final class Engine {
     static boolean canMux() {
         return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) <= 4096;
     }
-    record Item(String title, String source, String direct, String kind, int index, String detail) {
+    record Item(String title, String source, String direct, String kind, int index, String detail, boolean instagramSession) {
+        Item(String title,String source,String direct,String kind,int index,String detail) {
+            this(title,source,direct,kind,index,detail,false);
+        }
+        Item usingInstagramSession() { return new Item(title,source,direct,kind,index,detail,true); }
         JSONObject json() throws JSONException {
             return new JSONObject().put("title",title).put("source",source).put("direct",direct)
-                .put("kind",kind).put("index",index).put("detail",detail);
+                .put("kind",kind).put("index",index).put("detail",detail).put("instagramSession",instagramSession);
         }
         static Item from(JSONObject o) {
             return new Item(o.optString("title"),o.optString("source"),o.optString("direct"),
-                o.optString("kind"),o.optInt("index"),o.optString("detail"));
+                o.optString("kind"),o.optInt("index"),o.optString("detail"),o.optBoolean("instagramSession"));
         }
     }
 
     static synchronized void init(Context c) throws Exception {
         if (initialized) return;
+        InstagramSession.cleanStale(c);
         YoutubeDL.getInstance().init(c);
         if(canMux()) FFmpeg.getInstance().init(c);
         initialized = true;
@@ -42,13 +47,17 @@ final class Engine {
             .addOption("--abort-on-unavailable-fragments").addOption("--retries","2").addOption("--fragment-retries","2");
     }
 
-    static List<Item> inspect(Context c, String url) throws Exception {
+    static List<Item> inspect(Context c, String url,boolean authenticated) throws Exception {
+        if(authenticated) {
+            url=InstagramSession.post(url);
+            if(url.isEmpty())throw new IOException("Kein gültiger Instagram-Beitrag.");
+        }
         String kind = Links.kind(url);
         if (!kind.isEmpty()) return Collections.singletonList(new Item(label(url),url,url,kind,0,"Originaldatei"));
         List<Item> structured = Collections.emptyList();
         String host = URI.create(url).getHost().toLowerCase(Locale.ROOT);
-        if (host.equals("instagram.com") || host.endsWith(".instagram.com") ||
-            host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) {
+        if (!authenticated && (host.equals("instagram.com") || host.endsWith(".instagram.com") ||
+            host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com"))) {
             try { structured = photos(url); } catch (Exception ignored) {}
             if (structured.size() > 1 || (!structured.isEmpty() && host.endsWith("tiktok.com"))) return structured;
         }
@@ -57,7 +66,11 @@ final class Engine {
             init(c);
             var q = request(url).addOption("--dump-single-json").addOption("--skip-download")
                 .addOption("--playlist-end","50");
-            JSONObject o = new JSONObject(YoutubeDL.getInstance().execute(q, null, null).getOut());
+            JSONObject o;
+            try(InstagramSession session=InstagramSession.open(c,url,authenticated)) {
+                if(session.cookieFile!=null)q.addOption("--cookies",session.cookieFile.getAbsolutePath());
+                o=new JSONObject(YoutubeDL.getInstance().execute(q,null,null).getOut());
+            }
             ArrayList<Item> choices = new ArrayList<>();
             JSONArray entries = o.optJSONArray("entries");
             if (entries == null) addMedia(choices,o,url,0);
@@ -65,9 +78,9 @@ final class Engine {
                 JSONObject entry = entries.optJSONObject(i);
                 if (entry != null) addMedia(choices, entry, url, entry.optInt("playlist_index", i+1));
             }
-            if (!choices.isEmpty()) return choices;
+            if (!choices.isEmpty()) return authenticated?choices.stream().map(Item::usingInstagramSession).collect(java.util.stream.Collectors.toList()):choices;
         } catch (Exception e) { extractionError = e; }
-        if (structured.isEmpty()) {
+        if (!authenticated && structured.isEmpty()) {
             try { structured = photos(url); } catch (Exception ignored) {}
         }
         if (!structured.isEmpty()) return structured;
@@ -191,10 +204,13 @@ final class Engine {
             if(canMux()) q.addOption("-f","bestaudio/best").addOption("-x");
             else q.addOption("-f","bestaudio");
         } else q.addOption("-f",canMux()?"bv*+ba/b":"best");
-        YoutubeDL.getInstance().execute(q,id,(p,eta,line) -> {
-            if(p>=0) progress.accept(Math.min(99,Math.round(p)));
-            return kotlin.Unit.INSTANCE;
-        });
+        try(InstagramSession session=InstagramSession.open(c,url,item.instagramSession && item.direct.isEmpty())) {
+            if(session.cookieFile!=null)q.addOption("--cookies",session.cookieFile.getAbsolutePath());
+            YoutubeDL.getInstance().execute(q,id,(p,eta,line) -> {
+                if(p>=0) progress.accept(Math.min(99,Math.round(p)));
+                return kotlin.Unit.INSTANCE;
+            });
+        }
         if(stop.getAsBoolean()) throw new InterruptedIOException();
         File[] files=dir.listFiles(f -> f.isFile() && f.length()>0 && !f.getName().endsWith(".part") && !f.getName().endsWith(".ytdl"));
         if(files==null || files.length!=1) throw new IOException("Kein eindeutiges fertiges Medium gefunden.");

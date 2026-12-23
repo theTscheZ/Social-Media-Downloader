@@ -133,6 +133,7 @@ public final class DownloadService extends Service {
     }
     static String safeFailure(Exception e) {
         String message=String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.ROOT);
+        if(message.contains("bei instagram anmelden"))return "Bei Instagram anmelden und erneut versuchen.";
         if(message.contains("sign in") || message.contains("login") || message.contains("403") ||
            message.contains("401") || message.contains("private") || message.contains("429"))
             return "Plattform verweigert den Zugriff. Öffne den Beitrag im Browser.";

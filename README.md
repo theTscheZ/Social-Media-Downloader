@@ -31,9 +31,15 @@ werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vo
 - Mehrere abrufbare Medieneinträge werden einzeln angeboten. Zusätzlich werden
   öffentlich zugängliche TikTok-Fotoeinträge sowie strukturierte Bilddaten
   ausgewertet. Das ist keine Garantie für vollständige X/Instagram-Karussells.
-- Bei verweigertem Zugriff lässt sich der Beitrag im offiziellen Browser öffnen.
-  Die App übernimmt dortige Anmeldungen **nicht**. Authentifizierte Downloads,
-  private Posts und DRM-Medien werden nicht als unterstützt ausgewiesen.
+- Scheitert die Suche nach einem Instagram-Beitrag, kann man optional die echte
+  Instagram-Anmeldeseite in einem separaten App-Webfenster öffnen. Die App
+  speichert keine Passwörter und liest keine Sitzungen aus Chrome. Nur für einen
+  bewusst gestarteten Versuch mit Anmeldung wird die Instagram-Sitzung lokal an
+  den Extraktor übergeben. Unter „Konten“ kann man sich auch vorher anmelden.
+  Bei einer klaren Login-Anforderung wird dann einmal mit Sitzung erneut gesucht.
+  „Abmelden“ entfernt die Web-Sitzung aus der App.
+  Andere Plattformen verwenden weiterhin die öffentliche Suche. Private oder
+  DRM-geschützte Inhalte werden nicht als unterstützt ausgewiesen.
 - Bei Auswahl auf einer Seite mit mehr als 50 Extraktor-Einträgen werden maximal
   die ersten 50 geladen. Es werden nur ausgewählte Elemente heruntergeladen.
 

@@ -45,7 +45,16 @@ public final class MainActivity extends Activity {
         setContentView(root);root.requestApplyInsets();
         LinearLayout banner=column(0); banner.setPadding(dp(20),dp(10),dp(20),dp(13));
         banner.addView(text("MEDIEN SPEICHERN",11,ACCENT,true));
-        banner.addView(text("Media Downloader",29,FG,true));
+        LinearLayout titleRow=row();
+        titleRow.addView(text("Media Downloader",29,FG,true),new LinearLayout.LayoutParams(0,-2,1));
+        var accounts=new ImageButton(this);
+        accounts.setImageResource(android.R.drawable.ic_menu_preferences);
+        accounts.setColorFilter(ACCENT);
+        accounts.setContentDescription("Konten");
+        accounts.setBackgroundResource(android.R.drawable.list_selector_background);
+        accounts.setOnClickListener(v->showAccounts());
+        titleRow.addView(accounts,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        banner.addView(titleRow);
         switchRow=row();banner.addView(switchRow);root.addView(banner);
         FrameLayout body=new FrameLayout(this);
         root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
@@ -96,7 +105,8 @@ public final class MainActivity extends Activity {
         status=text("",13,DIM,false);status.setVisibility(View.GONE);card.addView(status);
         results=column(9);home.addView(results);
     }
-    private void inspect() {
+    private void inspect() { inspect(false); }
+    private void inspect(boolean authenticated) {
         if(inspecting) return;
         String s=Links.fromText(link.getText());
         if(s.isEmpty()){link.setError("Füge einen gültigen HTTPS-Link ein.");return;}
@@ -104,14 +114,27 @@ public final class MainActivity extends Activity {
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(link.getWindowToken(),0);
         resolver.execute(() -> {
             try {
-                List<Engine.Item> found=Engine.inspect(getApplicationContext(),s);
+                List<Engine.Item> found=Engine.inspect(getApplicationContext(),s,authenticated);
                 runOnUiThread(() -> {if(isDestroyed())return; inspecting=false;items=found;status.setText("Medien gefunden");showItems();});
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if(isDestroyed())return;
-                    inspecting=false;status.setText(DownloadService.safeFailure(e));status.setTextColor(RED);
+                    inspecting=false;
+                    String instagram=InstagramSession.post(s);
+                    if(!authenticated && !instagram.isEmpty() && InstagramSession.usable() && InstagramSession.loginRequired(e)) {
+                        link.setText(instagram);inspect(true);return;
+                    }
+                    status.setText(DownloadService.safeFailure(e));status.setTextColor(RED);
+                    if(!instagram.isEmpty()) {
+                        if(InstagramSession.usable() && !authenticated)
+                            results.addView(button("Mit Instagram-Anmeldung erneut suchen",true,()->{
+                                link.setText(instagram);inspect(true);
+                            }));
+                        results.addView(button("Bei Instagram anmelden",false,()->startActivityForResult(
+                            new Intent(this,InstagramLoginActivity.class).putExtra("instagramPost",instagram),44)));
+                    }
                     results.addView(button("Beitrag im Browser öffnen",false,()->open(Uri.parse(s),false)));
-                    results.addView(text("Falls nötig, melde dich dort auf der offiziellen Seite an. Die App übernimmt keine Zugangsdaten oder Browser-Sitzungen.",13,DIM,false));
+                    results.addView(text("Eine Anmeldung im externen Browser wird nicht in die App übernommen.",13,DIM,false));
                 });
             }
         });
@@ -159,6 +182,15 @@ public final class MainActivity extends Activity {
             else if(hiddenInvalid==0)toast("Download ohne Verlauf eingereiht.");
         }),full());
         updateCount();
+    }
+    private void showAccounts() {
+        String instagram=InstagramSession.usable()?"Instagram · Anmeldung vorhanden":"Instagram · Anmelden";
+        String[] providers={instagram,"TikTok · Kein App-Login verfügbar","X · Kein App-Login verfügbar",
+            "YouTube · Kein App-Login verfügbar"};
+        new AlertDialog.Builder(this).setTitle("Konten").setItems(providers,(dialog,index)->{
+            if(index==0)startActivityForResult(new Intent(this,InstagramLoginActivity.class),44);
+            else toast("Für diese Plattform nutzt die App derzeit nur die öffentliche Suche.");
+        }).setNegativeButton("Schließen",null).show();
     }
     private void updateCount(){
         if(count==null)return;
@@ -245,6 +277,14 @@ public final class MainActivity extends Activity {
         if(!Intent.ACTION_SEND.equals(i.getAction()))return;
         String s=Links.fromText(i.getCharSequenceExtra(Intent.EXTRA_TEXT));
         if(!s.isEmpty()){shareInput=true;link.setText(s);tabs(false);}
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode==44 && resultCode==RESULT_OK && data!=null) {
+            String post=InstagramSession.post(data.getStringExtra("instagramPost"));
+            if(!post.isEmpty()) {link.setText(post);tabs(false);inspect(true);}
+            else toast("Instagram-Anmeldung vorhanden.");
+        }
     }
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);}
     @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&auto!=null&&auto.isChecked())paste(true);}
