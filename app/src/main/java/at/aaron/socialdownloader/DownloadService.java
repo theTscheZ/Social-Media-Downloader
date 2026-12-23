@@ -17,7 +17,7 @@ public final class DownloadService extends Service {
     private static volatile AtomicBoolean stop=new AtomicBoolean();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
-    private boolean running;
+    private boolean running, destroyed;
     static boolean paused(Context c) { return c.getSharedPreferences("queue",0).getBoolean("paused",false); }
     static void setPaused(Context c,boolean value) {
         c.getSharedPreferences("queue",0).edit().putBoolean("paused",value).apply();
@@ -96,7 +96,7 @@ public final class DownloadService extends Service {
                 j.uri=uri;j.note=flag.get() && paused(this) && uri.isEmpty()?"Warteschlange pausiert":note;
                 j.status=!uri.isEmpty()?"done":flag.get()?"paused":"failed";
                 if("done".equals(j.status))j.progress=100;
-                active="";Jobs.save(this);next();
+                active="";Jobs.save(this);if(!destroyed)next();
             });
         });
     }
@@ -140,5 +140,5 @@ public final class DownloadService extends Service {
         return "Kein abrufbares Medium gefunden oder Download fehlgeschlagen.";
     }
     @Override public void onTimeout(int startId,int type) {pauseCurrent();stopSelf();}
-    @Override public void onDestroy() {if(running)pauseCurrent();worker.shutdown();super.onDestroy();}
+    @Override public void onDestroy() {destroyed=true;if(running)pauseCurrent();worker.shutdown();super.onDestroy();}
 }

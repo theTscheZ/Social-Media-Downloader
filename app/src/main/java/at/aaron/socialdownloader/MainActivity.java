@@ -26,7 +26,7 @@ public final class MainActivity extends Activity {
     private EditText link;
     private Switch auto;
     private boolean viewingHistory=false,audioOnly=false,inspecting=false,shareInput=false;
-    private List<Engine.Item> items=List.of();
+    private List<Engine.Item> items=Collections.emptyList();
     private ArrayList<CheckBox> selections=new ArrayList<>();
     private String lastClipboard="", lastHistory="";
     private final Runnable tick=new Runnable() {public void run(){ renderQueue();ui.postDelayed(this,450); }};
@@ -35,6 +35,10 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         root=column(0);root.setBackgroundColor(BG);
         root.setOnApplyWindowInsetsListener((v,i)->{
+            if(Build.VERSION.SDK_INT<30) {
+                root.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),
+                    i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
+            }
             android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
             root.setPadding(a.left,a.top,a.right,a.bottom);return i;
         });
@@ -184,7 +188,7 @@ public final class MainActivity extends Activity {
             String state=switch(j.status) {case "running"->"Läuft";case "paused"->"Pausiert";case "done"->"Gespeichert";
                 case "failed"->"Fehlgeschlagen";default->"Wartet";};
             c.addView(text((j.audio?"NUR AUDIO":"MEDIUM")+"  ·  "+state,12,"failed".equals(j.status)?RED:ACCENT,true));
-            if(!j.note.isBlank())c.addView(text(j.note,13,DIM,false));
+            if(!j.note.trim().isEmpty())c.addView(text(j.note,13,DIM,false));
             if("running".equals(j.status)) {
                 ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
                 p.setMax(100);p.setProgress(j.progress);c.addView(p,full());

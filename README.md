@@ -19,6 +19,9 @@ werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vo
 
 ## Was die Plattformen liefern
 
+- Auf Geräten mit 16-KiB-Speicherseiten wird FFmpeg nicht verwendet: dort bleiben
+  direkt gelieferte Komplettvideos und native Audiospuren verfügbar, aber kein
+  Muxing separater Spuren oder Tonextraktion aus einem kombinierten Video.
 - Der mitgelieferte yt-dlp-Stand löst öffentliche Video-/Audioquellen auf.
   Änderungen und Einschränkungen bei TikTok, X, YouTube und Instagram können
   einzelne Links, Auflösungen und Formate unzugänglich machen.

@@ -14,6 +14,10 @@ import java.util.function.*;
 
 final class Engine {
     static boolean initialized;
+    // The pinned FFmpeg AAR still contains 4 KiB-aligned inner codec libraries.
+    static boolean canMux() {
+        return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) <= 4096;
+    }
     record Item(String title, String source, String direct, String kind, int index, String detail) {
         JSONObject json() throws JSONException {
             return new JSONObject().put("title",title).put("source",source).put("direct",direct)
@@ -28,7 +32,7 @@ final class Engine {
     static synchronized void init(Context c) throws Exception {
         if (initialized) return;
         YoutubeDL.getInstance().init(c);
-        FFmpeg.getInstance().init(c);
+        if(canMux()) FFmpeg.getInstance().init(c);
         initialized = true;
     }
 
@@ -40,8 +44,8 @@ final class Engine {
 
     static List<Item> inspect(Context c, String url) throws Exception {
         String kind = Links.kind(url);
-        if (!kind.isEmpty()) return List.of(new Item(label(url),url,url,kind,0,"Originaldatei"));
-        List<Item> structured = List.of();
+        if (!kind.isEmpty()) return Collections.singletonList(new Item(label(url),url,url,kind,0,"Originaldatei"));
+        List<Item> structured = Collections.emptyList();
         String host = URI.create(url).getHost().toLowerCase(Locale.ROOT);
         if (host.equals("instagram.com") || host.endsWith(".instagram.com") ||
             host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")) {
@@ -95,7 +99,7 @@ final class Engine {
     static String label(String url) {
         String p = URI.create(url).getPath();
         String name = p.substring(p.lastIndexOf('/')+1);
-        return name.isBlank() ? "Medium" : name;
+        return name.trim().isEmpty() ? "Medium" : name;
     }
 
     private static List<Item> photos(String source) throws Exception {
@@ -126,12 +130,12 @@ final class Engine {
                 }
             } catch(JSONException ignored) {}
         }
-        if (!d.select("meta[property=og:video],meta[property=og:video:url]").isEmpty()) return List.of();
+        if (!d.select("meta[property=og:video],meta[property=og:video:url]").isEmpty()) return Collections.emptyList();
         String path=URI.create(source).getPath();
         if(path.contains("/reel/") || path.contains("/video/") || path.equals("/watch") ||
-            URI.create(source).getHost().endsWith("youtu.be"))return List.of();
+            URI.create(source).getHost().endsWith("youtu.be"))return Collections.emptyList();
         String title = d.select("meta[property=og:title]").attr("content");
-        if (title.isBlank()) title = "Bild";
+        if (title.trim().isEmpty()) title = "Bild";
         LinkedHashMap<String,Item> items = new LinkedHashMap<>();
         for (Element script : d.select("script[type=application/ld+json]")) {
             String value = script.data().trim();
@@ -183,8 +187,10 @@ final class Engine {
             .addOption("--no-mtime").addOption("--no-write-thumbnail");
         if (item.index>0)
             q.addOption("--yes-playlist").addOption("--playlist-items",String.valueOf(item.index));
-        if (audio) q.addOption("-f","bestaudio/best").addOption("-x");
-        else q.addOption("-f","bv*+ba/b");
+        if (audio) {
+            if(canMux()) q.addOption("-f","bestaudio/best").addOption("-x");
+            else q.addOption("-f","bestaudio");
+        } else q.addOption("-f",canMux()?"bv*+ba/b":"best");
         YoutubeDL.getInstance().execute(q,id,(p,eta,line) -> {
             if(p>=0) progress.accept(Math.min(99,Math.round(p)));
             return kotlin.Unit.INSTANCE;
@@ -198,7 +204,7 @@ final class Engine {
     private static File direct(Item item,File dir,BooleanSupplier stop,IntConsumer progress) throws Exception {
         String name=label(item.direct).replaceAll("[^\\p{L}\\p{N}._ -]", "_");
         if(name.length()>130) name=name.substring(0,100)+name.substring(name.length()-24);
-        if(name.isBlank() || name.equals(".") || name.equals("..")) name="Bild";
+        if(name.trim().isEmpty() || name.equals(".") || name.equals("..")) name="Bild";
         File done=new File(dir,name);
         if(done.isFile() && done.length()>0) return done;
         File temp=new File(dir,name+".part");
