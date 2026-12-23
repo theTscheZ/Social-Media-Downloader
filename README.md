@@ -1,0 +1,47 @@
+# Media Downloader für Android
+
+Native Android-App für öffentlich abrufbare Medien und direkte HTTPS-Dateien,
+die du herunterladen darfst. Keine Cloud, kein Konto für die App.
+
+1. Beitragslink einfügen oder über „Teilen“ an Media Downloader senden.
+2. **Medien suchen** und die gewünschten Elemente auswählen.
+3. **Original / Video** oder **Nur Audio** wählen. Bilder und GIFs werden
+   im Audiomodus als fehlgeschlagen angezeigt, nicht als leere Dateien gespeichert.
+4. Im Verlauf laufende Downloads pausieren, wiederholen oder fortsetzen.
+   Fertige Dateien liegen unter **Downloads / Media Downloader**.
+   Entfernen aus dem Verlauf löscht die fertige Datei nicht.
+
+Das automatische Einfügen ist standardmäßig aus und liest die Zwischenablage
+nur bei aktivem App-Fenster. Audio wird in seinem verfügbaren Format gespeichert,
+Videos bevorzugen die beste auf der Quelle abrufbare Kombination aus Bild und Ton.
+Direkte Bilder und GIFs werden nicht neu komprimiert. Bei pausierten Transfers
+werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vorn starten.
+
+## Was die Plattformen liefern
+
+- Der mitgelieferte yt-dlp-Stand löst öffentliche Video-/Audioquellen auf.
+  Änderungen und Einschränkungen bei TikTok, X, YouTube und Instagram können
+  einzelne Links, Auflösungen und Formate unzugänglich machen.
+- Mehrere abrufbare Medieneinträge werden einzeln angeboten. Zusätzlich werden
+  öffentlich zugängliche TikTok-Fotoeinträge sowie strukturierte Bilddaten
+  ausgewertet. Das ist keine Garantie für vollständige X/Instagram-Karussells.
+- Bei verweigertem Zugriff lässt sich der Beitrag im offiziellen Browser öffnen.
+  Die App übernimmt dortige Anmeldungen **nicht**. Authentifizierte Downloads,
+  private Posts und DRM-Medien werden nicht als unterstützt ausgewiesen.
+- Bei Auswahl auf einer Seite mit mehr als 50 Extraktor-Einträgen werden maximal
+  die ersten 50 geladen. Es werden nur ausgewählte Elemente heruntergeladen.
+
+## Build und Updates
+
+JDK 17, Android SDK 35, Gradle 8.11.1; Android 10+, arm64-v8a.
+`./gradlew testReleaseUnitTest assembleRelease` (Windows: `gradlew.bat`).
+Release anschließend mit Android SDK `zipalign` und `apksigner` signieren.
+Updates verwenden dieselbe App-ID `at.aaron.socialdownloader`, denselben
+Release-Schlüssel und einen höheren versionCode. Keine Schlüssel oder
+Zugangsdaten ins Repo legen.
+
+Abhängigkeiten: [youtubedl-android 0.18.1](https://github.com/yausername/youtubedl-android/tree/0.18.1)
+inklusive [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+[FFmpeg](https://ffmpeg.org/) und dem in der Bibliothek gebündelten Python,
+sowie [jsoup](https://jsoup.org/). Die Lizenzen und Quellen der jeweiligen
+Drittkomponenten gelten separat.
