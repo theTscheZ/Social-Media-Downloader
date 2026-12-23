@@ -18,18 +18,24 @@ final class Engine {
     static boolean canMux() {
         return android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) <= 4096;
     }
-    record Item(String title, String source, String direct, String kind, int index, String detail, boolean instagramSession) {
+    record Item(String title, String source, String direct, String kind, int index, String detail,
+                boolean instagramSession, String preview) {
         Item(String title,String source,String direct,String kind,int index,String detail) {
-            this(title,source,direct,kind,index,detail,false);
+            this(title,source,direct,kind,index,detail,false,"image".equals(kind)?direct:"");
         }
-        Item usingInstagramSession() { return new Item(title,source,direct,kind,index,detail,true); }
+        Item usingInstagramSession() { return new Item(title,source,direct,kind,index,detail,true,preview); }
+        Item withPreview(String url) {
+            return new Item(title,source,direct,kind,index,detail,instagramSession,url);
+        }
         JSONObject json() throws JSONException {
             return new JSONObject().put("title",title).put("source",source).put("direct",direct)
-                .put("kind",kind).put("index",index).put("detail",detail).put("instagramSession",instagramSession);
+                .put("kind",kind).put("index",index).put("detail",detail).put("instagramSession",instagramSession)
+                .put("preview",preview);
         }
         static Item from(JSONObject o) {
-            return new Item(o.optString("title"),o.optString("source"),o.optString("direct"),
-                o.optString("kind"),o.optInt("index"),o.optString("detail"),o.optBoolean("instagramSession"));
+            String direct=o.optString("direct"),kind=o.optString("kind");
+            return new Item(o.optString("title"),o.optString("source"),direct,kind,o.optInt("index"),
+                o.optString("detail"),o.optBoolean("instagramSession"),o.optString("preview","image".equals(kind)?direct:""));
         }
     }
 
@@ -74,13 +80,20 @@ final class Engine {
                 o=new JSONObject(YoutubeDL.getInstance().execute(q,null,null).getOut());
             }
             ArrayList<Item> choices = new ArrayList<>();
+            String postPreview=previewUrl(o);
             JSONArray entries = o.optJSONArray("entries");
             if (entries == null) addMedia(choices,o,url,0,instagram);
             else for (int i=0;i<entries.length();i++) {
                 JSONObject entry = entries.optJSONObject(i);
                 if (entry != null) addMedia(choices, entry, url, entry.optInt("playlist_index", i+1),instagram);
             }
-            if (!choices.isEmpty()) return authenticated?choices.stream().map(Item::usingInstagramSession).collect(java.util.stream.Collectors.toList()):choices;
+            for(int i=0;i<choices.size();i++) {
+                Item item=choices.get(i);
+                if(item.preview().isEmpty() && !postPreview.isEmpty())item=item.withPreview(postPreview);
+                if(authenticated)item=item.usingInstagramSession();
+                choices.set(i,item);
+            }
+            if (!choices.isEmpty()) return choices;
         } catch (Exception e) { extractionError = e; }
         if (structured.isEmpty() && (!authenticated || (extractionError==null ||
             InstagramSession.retryWithAccount(extractionError) && !InstagramSession.loginRequired(extractionError)))) {
@@ -114,8 +127,30 @@ final class Engine {
             JSONObject f = formats.optJSONObject(i);
             if(f!=null) height = Math.max(height,f.optInt("height"));
         }
+        if("audio".equals(Links.isHttps(link)?Links.kind(link):"") || "none".equals(o.optString("vcodec")))
+            kind="audio";
         list.add(new Item(o.optString("title","Medium"),source,"",kind,index,
-            height > 0 ? "Bis " + height + "p verfügbar" : "Beste verfügbare Qualität"));
+            height > 0 ? "Bis " + height + "p verfügbar" : "Beste verfügbare Qualität").withPreview(previewUrl(o)));
+    }
+
+    static String previewUrl(JSONObject media) {
+        String fallback=media.optString("thumbnail");
+        JSONArray thumbnails=media.optJSONArray("thumbnails");
+        String best=Links.isHttps(fallback)?fallback:"";
+        if(thumbnails==null)return best;
+        long bestScore=Long.MAX_VALUE;
+        for(int i=0;i<thumbnails.length();i++) {
+            JSONObject t=thumbnails.optJSONObject(i);
+            if(t==null)continue;
+            String candidate=t.optString("url");
+            if(!Links.isHttps(candidate))continue;
+            int w=t.optInt("width",0);
+            if(w<=0)continue;
+            // Prefer a thumbnail around 640 pixels, without downloading a full-size poster.
+            long score=Math.abs((long)w-640)+(w<320?1000:0);
+            if(score<bestScore){bestScore=score;best=candidate;}
+        }
+        return best;
     }
 
     static String instagramPhoto(JSONObject media,String source) {

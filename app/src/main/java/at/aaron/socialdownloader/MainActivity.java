@@ -28,7 +28,7 @@ public final class MainActivity extends Activity {
     private boolean viewingHistory=false,audioOnly=false,inspecting=false,shareInput=false;
     private List<Engine.Item> items=Collections.emptyList();
     private ArrayList<CheckBox> selections=new ArrayList<>();
-    private String lastClipboard="", lastHistory="";
+    private String lastClipboard="", lastHistory="", historyKey="";
     private final Runnable tick=new Runnable() {public void run(){ renderQueue();ui.postDelayed(this,450); }};
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
         if(b!=null) {
             link.setText(b.getString("url",""));lastClipboard=b.getString("clipboard","");
             shareInput=b.getBoolean("shareInput",false);tabs(b.getBoolean("history"));
+            historyKey=b.getString("historyKey","");lastHistory="";renderQueue();
         } else acceptShare(getIntent());
     }
     private LinearLayout scroll(FrameLayout body) {
@@ -78,7 +79,7 @@ public final class MainActivity extends Activity {
         ((View)history.getParent()).setVisibility(historyTab?View.VISIBLE:View.GONE);
         switchRow.removeAllViews();
         switchRow.addView(button("Neuer Download",!historyTab,()->tabs(false)),weight());
-        switchRow.addView(button("Verlauf",historyTab,()->tabs(true)),weight());
+        switchRow.addView(button("Verlauf",historyTab,()->{historyKey="";tabs(true);}),weight());
         lastHistory="";renderQueue();
     }
     private void makeHome() {
@@ -139,7 +140,7 @@ public final class MainActivity extends Activity {
     private void showItems() {
         results.removeAllViews();selections=new ArrayList<>();
         LinearLayout c=card();results.addView(c);
-        c.addView(text(items.size()+" Medien gefunden",19,FG,true));
+        c.addView(text("Medien",19,FG,true));
         RadioGroup mode=new RadioGroup(this);mode.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton whole=radio("Original / Video"),audio=radio("Nur Audio");
         mode.addView(whole);mode.addView(audio);mode.check(audioOnly?audio.getId():whole.getId());
@@ -152,11 +153,15 @@ public final class MainActivity extends Activity {
         for(int i=0;i<items.size();i++) {
             Engine.Item item=items.get(i);
             String type=switch(item.kind()){case "image"->"Bild / GIF";case "audio"->"Audio";default->"Video";};
+            LinearLayout mediaRow=row();c.addView(mediaRow,full());
+            ImageView image=preview(item,"",106,78,false);
+            mediaRow.addView(image,new LinearLayout.LayoutParams(dp(106),dp(78)));
+            image.setOnClickListener(v->openPreview(item,""));
             CheckBox cb=new CheckBox(this);
-            cb.setText((i+1)+"  •  "+type+"  ·  "+item.title()+"\n      "+item.detail());
-            cb.setTextColor(FG);cb.setTextSize(14);cb.setChecked(true);cb.setPadding(0,dp(5),0,dp(5));
+            cb.setText((i+1)+" · "+type+"\n"+item.title());
+            cb.setTextColor(FG);cb.setTextSize(14);cb.setChecked(true);cb.setMaxLines(4);
             cb.setOnCheckedChangeListener((b,v)->updateCount());
-            c.addView(cb);selections.add(cb);
+            mediaRow.addView(cb,new LinearLayout.LayoutParams(0,-2,1));selections.add(cb);
         }
         count=text("",13,DIM,false);c.addView(count);
         c.addView(button("Auswahl herunterladen",true,()->{
@@ -175,7 +180,7 @@ public final class MainActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},40);
             }
             DownloadService.kick(this);
-            if(recordInHistory)tabs(true);
+            if(recordInHistory){historyKey="";tabs(true);}
         }),full());
         updateCount();
     }
@@ -190,62 +195,149 @@ public final class MainActivity extends Activity {
         long selected=selections.stream().filter(CompoundButton::isChecked).count();
         count.setText(selected+" ausgewählt");
     }
+    private ImageView preview(Engine.Item item,String local,int w,int h,boolean fit) {
+        ImageView image=new ImageView(this);
+        image.setLayoutParams(new LinearLayout.LayoutParams(w<0?w:dp(w),dp(h)));
+        image.setBackground(shape(BG,BORDER,12));
+        image.setClipToOutline(true);
+        image.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        image.setPadding(dp(13),dp(13),dp(13),dp(13));
+        image.setImageResource("audio".equals(item.kind())?android.R.drawable.ic_media_play:
+            "video".equals(item.kind())?android.R.drawable.ic_media_play:android.R.drawable.ic_menu_gallery);
+        image.setColorFilter(DIM);
+        image.setContentDescription("Vorschau: "+item.title());
+        Previews.bind(image,item,local,fit);
+        return image;
+    }
+    private void openPreview(Engine.Item item,String local) {
+        LinearLayout frame=column(0);
+        frame.setBackgroundColor(BG);
+        frame.setPadding(dp(12),dp(12),dp(12),dp(12));
+        frame.addView(preview(item,local,-1,Math.min(440,Math.max(180,getResources().getConfiguration().screenHeightDp/2)),true));
+        new AlertDialog.Builder(this).setTitle(item.title()).setView(frame)
+            .setPositiveButton("Schließen",null).show();
+    }
+    private void openGroup(String key) {
+        historyKey=key;lastHistory="";
+        ((ScrollView)history.getParent()).scrollTo(0,0);
+        renderQueue();
+    }
     private void renderQueue() {
         if(!viewingHistory || entries==null)return;
         List<Jobs.Job> jobs=Jobs.read(this);
         jobs.removeIf(j->!j.recordInHistory);
-        boolean historyPaused=Jobs.historyPaused(this);
-        boolean paused=DownloadService.paused(this);
-        StringBuilder s=new StringBuilder().append(paused).append(historyPaused);
-        for(Jobs.Job j:jobs)s.append(j.id).append(j.status).append(j.progress);
-        if(lastHistory.contentEquals(s))return;lastHistory=s.toString();
-        entries.removeAllViews();
-        LinearLayout head=card();entries.addView(head);
-        head.addView(text("Downloadverlauf",21,FG,true));
-        head.addView(button(historyPaused?"Verlauf fortsetzen":"Verlauf pausieren",false,()->{
-            Jobs.setHistoryPaused(this,!historyPaused);renderQueue();
-        }));
-        head.addView(button(paused?"Warteschlange fortsetzen":"Warteschlange pausieren",false,()->{
-            if(paused) {
-                for(Jobs.Job j:Jobs.read(this))if("paused".equals(j.status) && "Warteschlange pausiert".equals(j.note)){
-                    j.status="waiting"; j.note="";
-                }
-                Jobs.save(this);
-            }
-            DownloadService.setPaused(this,!paused);renderQueue();
-        }));
-        if(jobs.isEmpty()){entries.addView(text("Noch keine Downloads.",15,DIM,false));return;}
-        Collections.reverse(jobs);
-        for(Jobs.Job j:jobs) {
-            LinearLayout c=card();entries.addView(c);
-            c.addView(text(j.item.title(),17,FG,true));
-            String state=switch(j.status) {case "running"->"Läuft";case "paused"->"Pausiert";case "done"->"Gespeichert";
-                case "failed"->"Fehlgeschlagen";default->"Wartet";};
-            c.addView(text((j.audio?"NUR AUDIO":"MEDIUM")+"  ·  "+state,12,"failed".equals(j.status)?RED:ACCENT,true));
-            if(!j.note.trim().isEmpty())c.addView(text(j.note,13,DIM,false));
-            if("running".equals(j.status)) {
-                ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-                p.setMax(100);p.setProgress(j.progress);c.addView(p,full());
-            }
-            LinearLayout actions=row();c.addView(actions);
-            switch(j.status) {
-                case "running" -> actions.addView(button("Pausieren",false,DownloadService::pauseCurrent),weight());
-                case "waiting" -> actions.addView(button("Pausieren",false,()->change(j,"paused")),weight());
-                case "paused","failed" -> {
-                    if(Links.acceptsAudio(j.item.kind(),j.audio))
-                       actions.addView(button("paused".equals(j.status)?"Fortsetzen":"Erneut versuchen",true,()->{
-                           change(j,"waiting");DownloadService.setPaused(this,false);renderQueue();
-                       }),weight());
-                }
-                case "done" -> actions.addView(button("Öffnen",true,()->open(Uri.parse(j.uri),true)),weight());
-                default -> {}
-            }
-            if(!j.id.equals(DownloadService.active)) actions.addView(button("Entfernen",false,()->new AlertDialog.Builder(this)
-                .setTitle("Aus Verlauf entfernen?").setMessage("Fertige Dateien bleiben im Downloads-Ordner.")
-                .setNegativeButton("Abbrechen",null).setPositiveButton("Entfernen",(d,w)->{
-                    Jobs.remove(this,j);renderQueue();
-                }).show()),weight());
+        LinkedHashMap<String,List<Jobs.Job>> groups=new LinkedHashMap<>();
+        for(int i=jobs.size()-1;i>=0;i--) {
+            Jobs.Job j=jobs.get(i);
+            groups.computeIfAbsent(PostLinks.key(j.item.source()),k->new ArrayList<>()).add(j);
         }
+        if(!historyKey.isEmpty()&&!groups.containsKey(historyKey))historyKey="";
+        boolean detail=!historyKey.isEmpty(), historyPaused=Jobs.historyPaused(this),paused=DownloadService.paused(this);
+        StringBuilder s=new StringBuilder(historyKey).append('|').append(paused).append(historyPaused);
+        for(Jobs.Job j:detail?groups.get(historyKey):jobs) {
+            s.append(j.id).append(j.status).append(j.uri);
+            if(detail)s.append(j.progress).append(j.note);
+        }
+        if(lastHistory.contentEquals(s))return;lastHistory=s.toString();
+        ScrollView scroll=(ScrollView)history.getParent();
+        int oldY=scroll.getScrollY();
+        entries.removeAllViews();
+        if(detail) {
+            List<Jobs.Job> group=new ArrayList<>(groups.get(historyKey));
+            Collections.reverse(group);
+            var head=card();entries.addView(head);
+            head.addView(button("← Verlauf",false,()->openGroup("")),full());
+            head.addView(text(group.get(0).item.title(),21,FG,true));
+            for(Jobs.Job j:group)addJobCard(j);
+            if(group.stream().noneMatch(j->j.id.equals(DownloadService.active))) {
+                entries.addView(button("Gruppe aus Verlauf entfernen",false,()->new AlertDialog.Builder(this)
+                    .setTitle("Gruppe aus Verlauf entfernen?")
+                    .setNegativeButton("Abbrechen",null).setPositiveButton("Entfernen",(d,w)->{
+                        if(group.stream().noneMatch(j->j.id.equals(DownloadService.active))) {
+                            for(Jobs.Job j:group)Jobs.remove(this,j);
+                            openGroup("");
+                        }
+                    }).show()),full());
+            }
+        } else {
+            var head=card();entries.addView(head);
+            head.addView(text("Downloadverlauf",21,FG,true));
+            head.addView(button(historyPaused?"Verlauf fortsetzen":"Verlauf pausieren",false,()->{
+                Jobs.setHistoryPaused(this,!historyPaused);renderQueue();
+            }));
+            head.addView(button(paused?"Warteschlange fortsetzen":"Warteschlange pausieren",false,()->{
+                if(paused) {
+                    for(Jobs.Job j:Jobs.read(this))if("paused".equals(j.status) && "Warteschlange pausiert".equals(j.note)){
+                        j.status="waiting"; j.note="";
+                    }
+                    Jobs.save(this);
+                }
+                DownloadService.setPaused(this,!paused);renderQueue();
+            }));
+            if(groups.isEmpty())entries.addView(text("Noch keine Downloads.",15,DIM,false));
+            int cols=getResources().getConfiguration().screenWidthDp>=600?3:2;
+            int index=0;
+            LinearLayout line=null;
+            for(var group:groups.entrySet()){
+                if(index%cols==0){
+                    line=row();line.setGravity(Gravity.TOP);entries.addView(line,full());
+                }
+                addHistoryTile(line,group.getKey(),group.getValue());
+                index++;
+            }
+            if(line!=null&&index%cols!=0)for(int i=index%cols;i<cols;i++)line.addView(new View(this),weight());
+        }
+        if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
+    }
+    private void addHistoryTile(LinearLayout line,String key,List<Jobs.Job> jobs) {
+        var tile=card();line.addView(tile,weight());
+        Jobs.Job cover=jobs.stream().filter(j->!j.item.preview().isEmpty()||!j.uri.isEmpty()).findFirst().orElse(jobs.get(0));
+        tile.addView(preview(cover.item,cover.uri,-1,112,false));
+        TextView title=text(jobs.get(0).item.title(),15,FG,true);
+        title.setMaxLines(2);title.setMinLines(2);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tile.addView(title);
+        long finished=jobs.stream().filter(j->"done".equals(j.status)).count();
+        tile.addView(text(finished+"/"+jobs.size()+" gespeichert",12,DIM,false));
+        tile.setFocusable(true);tile.setClickable(true);tile.setOnClickListener(v->openGroup(key));
+    }
+    private void addJobCard(Jobs.Job j) {
+        var c=card();entries.addView(c);
+        LinearLayout header=row();c.addView(header,full());
+        ImageView image=preview(j.item,j.uri,92,68,false);header.addView(image);
+        image.setOnClickListener(v->openPreview(j.item,j.uri));
+        LinearLayout info=column(4);info.setPadding(dp(10),0,0,0);
+        header.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        info.addView(text(j.item.title(),17,FG,true));
+        String state=switch(j.status) {case "running"->"Läuft";case "paused"->"Pausiert";case "done"->"Gespeichert";
+            case "failed"->"Fehlgeschlagen";default->"Wartet";};
+        info.addView(text((j.audio?"NUR AUDIO":"MEDIUM")+"  ·  "+state,12,"failed".equals(j.status)?RED:ACCENT,true));
+        if(!j.note.trim().isEmpty())c.addView(text(j.note,13,DIM,false));
+        if("running".equals(j.status)) {
+            ProgressBar p=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+            p.setMax(100);p.setProgress(j.progress);c.addView(p,full());
+        }
+        LinearLayout actions=row();c.addView(actions);
+        switch(j.status) {
+            case "running" -> actions.addView(button("Pausieren",false,DownloadService::pauseCurrent),weight());
+            case "waiting" -> actions.addView(button("Pausieren",false,()->change(j,"paused")),weight());
+            case "paused","failed" -> {
+                if(Links.acceptsAudio(j.item.kind(),j.audio))
+                    actions.addView(button("paused".equals(j.status)?"Fortsetzen":"Erneut versuchen",true,()->{
+                        change(j,"waiting");DownloadService.setPaused(this,false);renderQueue();
+                    }),weight());
+            }
+            case "done" -> actions.addView(button("Öffnen",true,()->open(Uri.parse(j.uri),true)),weight());
+            default -> {}
+        }
+        if(!j.id.equals(DownloadService.active)) actions.addView(button("Entfernen",false,()->new AlertDialog.Builder(this)
+            .setTitle("Aus Verlauf entfernen?")
+            .setNegativeButton("Abbrechen",null).setPositiveButton("Entfernen",(d,w)->{
+                Jobs.remove(this,j);renderQueue();
+            }).show()),weight());
+    }
+    @Override public void onBackPressed(){
+        if(viewingHistory&&!historyKey.isEmpty())openGroup("");
+        else super.onBackPressed();
     }
     private void change(Jobs.Job j,String state){
         j.status=state;j.note="";Jobs.save(this);renderQueue();
@@ -284,7 +376,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause(){ui.removeCallbacks(tick);super.onPause();}
     @Override protected void onDestroy(){resolver.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("url",link.getText().toString());
-        b.putString("clipboard",lastClipboard);b.putBoolean("shareInput",shareInput);b.putBoolean("history",viewingHistory);}
+        b.putString("clipboard",lastClipboard);b.putBoolean("shareInput",shareInput);b.putBoolean("history",viewingHistory);b.putString("historyKey",historyKey);}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private LinearLayout.LayoutParams full(){return new LinearLayout.LayoutParams(-1,-2);}
     private LinearLayout.LayoutParams weight(){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(2),dp(2),dp(2));return p;}

@@ -4,10 +4,12 @@ Native Android-App für öffentlich abrufbare Medien und direkte HTTPS-Dateien,
 die du herunterladen darfst. Keine Cloud, kein Konto für die App.
 
 1. Beitragslink einfügen oder über „Teilen“ an Media Downloader senden.
-2. **Medien suchen** und die gewünschten Elemente auswählen.
+2. **Medien suchen**, die Vorschauen antippen und die gewünschten Elemente auswählen.
+   Falls die Quelle kein Vorschaubild liefert, erscheint ein Platzhalter.
 3. **Original / Video** oder **Nur Audio** wählen. Bilder und GIFs werden
    im Audiomodus als fehlgeschlagen angezeigt, nicht als leere Dateien gespeichert.
-4. Im Verlauf laufende Downloads pausieren, wiederholen oder fortsetzen.
+4. Das Verlaufsraster zeigt eine Kachel pro Beitrag. Tippe auf die Kachel, um
+   einzelne Dateien zu öffnen, zu pausieren, fortzusetzen oder zu entfernen.
    Fertige Dateien liegen unter **Downloads / Media Downloader**.
    Entfernen aus dem Verlauf löscht die fertige Datei nicht.
    „Verlauf pausieren“ lässt neue Downloads weiterlaufen, ohne sie im Verlauf
