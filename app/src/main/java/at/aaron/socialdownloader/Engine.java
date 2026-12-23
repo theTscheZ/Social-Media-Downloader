@@ -39,7 +39,7 @@ final class Engine {
     static YoutubeDLRequest request(String url) {
         return new YoutubeDLRequest(url).addOption("--ignore-config").addOption("--no-playlist")
             .addOption("--socket-timeout","15").addOption("--no-colors")
-            .addOption("--retries","2").addOption("--fragment-retries","2");
+            .addOption("--abort-on-unavailable-fragments").addOption("--retries","2").addOption("--fragment-retries","2");
     }
 
     static List<Item> inspect(Context c, String url) throws Exception {

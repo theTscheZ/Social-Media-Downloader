@@ -44,7 +44,8 @@ Release-Schlüssel und einen höheren versionCode. Keine Schlüssel oder
 Zugangsdaten ins Repo legen.
 
 Abhängigkeiten: [youtubedl-android 0.18.1](https://github.com/yausername/youtubedl-android/tree/0.18.1)
-inklusive [yt-dlp](https://github.com/yt-dlp/yt-dlp),
+inklusive [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12),
 [FFmpeg](https://ffmpeg.org/) und dem in der Bibliothek gebündelten Python,
+Der Build lädt den fest gepinnten Extraktor einmalig und prüft seinen SHA-256.
 sowie [jsoup](https://jsoup.org/). Die Lizenzen und Quellen der jeweiligen
 Drittkomponenten gelten separat.

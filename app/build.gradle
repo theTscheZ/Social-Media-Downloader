@@ -19,3 +19,41 @@ dependencies {
     implementation 'org.jsoup:jsoup:1.21.1'
     testImplementation 'junit:junit:4.13.2'
 }
+
+// Replace the AAR's older extractor with a verified release. No runtime self-update.
+def extractorVersion = '2026.12.12'
+def extractorSha = '64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf'
+def extractorRes = layout.buildDirectory.dir('generated/extractor/res')
+def extractorFile = extractorRes.map { it.file('raw/ytdlp') }
+android.sourceSets.main.res.srcDir(extractorRes)
+tasks.register('prepareExtractor') {
+    inputs.property('extractorVersion', extractorVersion)
+    inputs.property('extractorSha', extractorSha)
+    outputs.file(extractorFile)
+    doLast {
+        def dest = extractorFile.get().asFile
+        def verify = { File f ->
+            if (!f.isFile()) return false
+            def hash = java.security.MessageDigest.getInstance('SHA-256')
+            f.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                for (int n; (n = input.read(buffer)) != -1;) hash.update(buffer, 0, n)
+            }
+            hash.digest().encodeHex().toString() == extractorSha
+        }
+        if (verify(dest)) return
+        if (gradle.startParameter.offline)
+            throw new GradleException('Verified extractor missing. Run once online.')
+        dest.parentFile.mkdirs()
+        File temp = new File(dest.parentFile, 'ytdlp.download')
+        try {
+            def connection = new URI("https://github.com/yt-dlp/yt-dlp/releases/download/${extractorVersion}/yt-dlp").toURL().openConnection()
+            connection.connectTimeout = 15000
+            connection.readTimeout = 30000
+            connection.inputStream.withCloseable { input -> temp.withOutputStream { out -> out << input } }
+            if (!verify(temp)) throw new GradleException('Extractor checksum mismatch.')
+            java.nio.file.Files.move(temp.toPath(),dest.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
+    }
+}
+tasks.named('preBuild') { dependsOn('prepareExtractor') }
