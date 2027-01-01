@@ -18,6 +18,7 @@ public final class DownloadService extends Service {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final Handler main=new Handler(Looper.getMainLooper());
     private boolean running, destroyed;
+    private PowerManager.WakeLock wakeLock;
     static boolean paused(Context c) { return c.getSharedPreferences("queue",0).getBoolean("paused",false); }
     static void setPaused(Context c,boolean value) {
         c.getSharedPreferences("queue",0).edit().putBoolean("paused",value).apply();
@@ -66,6 +67,8 @@ public final class DownloadService extends Service {
         }
         if(candidate==null) { running=false;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return; }
         running=true;
+        wakeLock=getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"MediaDownloader:Download");
+        wakeLock.acquire(6*60*60*1000L);
         Jobs.Job j=candidate;
         AtomicBoolean flag=new AtomicBoolean();
         stop=flag;active=j.id;j.status="running";j.note="";Jobs.save(this);
@@ -97,6 +100,7 @@ public final class DownloadService extends Service {
                 j.status=!uri.isEmpty()?"done":flag.get()?"paused":"failed";
                 if("done".equals(j.status))j.progress=100;
                 active="";
+                if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
                 if(!j.recordInHistory && !"paused".equals(j.status)) Jobs.remove(this,j);
                 else Jobs.save(this);
                 if(!destroyed)next();
@@ -144,5 +148,5 @@ public final class DownloadService extends Service {
         return "Kein abrufbares Medium gefunden oder Download fehlgeschlagen.";
     }
     @Override public void onTimeout(int startId,int type) {pauseCurrent();stopSelf();}
-    @Override public void onDestroy() {destroyed=true;if(running)pauseCurrent();worker.shutdown();super.onDestroy();}
+    @Override public void onDestroy() {destroyed=true;if(running)pauseCurrent();if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();worker.shutdown();super.onDestroy();}
 }

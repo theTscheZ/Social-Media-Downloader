@@ -14,22 +14,22 @@ import android.text.InputType;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
-import java.util.concurrent.*;
+
 
 public final class MainActivity extends Activity {
     private static final int BG=0xff10131c,CARD=0xff1c2231,BORDER=0xff333d54,FG=0xfff0f2fd,
         DIM=0xffb7c0d7,ACCENT=0xffbdc8ff,INK=0xff1b2856,RED=0xffffb4ad;
-    private final ExecutorService resolver=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
     private LinearLayout root,home,history,results,entries,switchRow;
     private TextView status,count;
     private EditText link;
     private Switch auto;
-    private boolean viewingHistory=false,audioOnly=false,inspecting=false,shareInput=false;
+    private boolean viewingHistory=false,audioOnly=false,shareInput=false;
+    private SearchService.Search shownSearch;
     private List<Engine.Item> items=Collections.emptyList();
     private ArrayList<CheckBox> selections=new ArrayList<>();
     private String lastClipboard="", lastHistory="", historyKey="";
-    private final Runnable tick=new Runnable() {public void run(){ renderQueue();ui.postDelayed(this,450); }};
+    private final Runnable tick=new Runnable() {public void run(){ renderQueue();renderSearch();ui.postDelayed(this,450); }};
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().getDecorView().setSystemUiVisibility(0);
@@ -66,7 +66,13 @@ public final class MainActivity extends Activity {
             link.setText(b.getString("url",""));lastClipboard=b.getString("clipboard","");
             shareInput=b.getBoolean("shareInput",false);tabs(b.getBoolean("history"));
             historyKey=b.getString("historyKey","");lastHistory="";renderQueue();
-        } else acceptShare(getIntent());
+        } else {
+            SearchService.Search previous=SearchService.current();
+            if(previous!=null)link.setText(previous.url());
+            acceptShare(getIntent());
+        }
+        if(getIntent().getBooleanExtra("openSearch",false))tabs(false);
+        renderSearch();
     }
     private LinearLayout scroll(FrameLayout body) {
         ScrollView s=new ScrollView(this);s.setClipToPadding(false);s.setFillViewport(true);body.addView(s,new FrameLayout.LayoutParams(-1,-1));
@@ -78,7 +84,7 @@ public final class MainActivity extends Activity {
         ((View)home.getParent()).setVisibility(historyTab?View.GONE:View.VISIBLE);
         ((View)history.getParent()).setVisibility(historyTab?View.VISIBLE:View.GONE);
         switchRow.removeAllViews();
-        switchRow.addView(button("Neuer Download",!historyTab,()->tabs(false)),weight());
+        switchRow.addView(button("Neuer Download",!historyTab,()->{tabs(false);maybeAutoPaste();}),weight());
         switchRow.addView(button("Verlauf",historyTab,()->{historyKey="";tabs(true);}),weight());
         lastHistory="";renderQueue();
     }
@@ -94,11 +100,11 @@ public final class MainActivity extends Activity {
         paste.setContentDescription("Link einfügen");paste.setBackgroundResource(android.R.drawable.list_selector_background);
         field.addView(paste,new LinearLayout.LayoutParams(dp(54),dp(52)));
         paste.setOnClickListener(v->paste(false));
-        auto=new Switch(this);auto.setText("Kopierten Link beim Öffnen einfügen");auto.setTextColor(FG);auto.setTextSize(14);
+        auto=new Switch(this);auto.setText("Neue kopierte Links automatisch einfügen");auto.setTextColor(FG);auto.setTextSize(14);
         auto.setChecked(getPreferences(0).getBoolean("autoPaste",false));card.addView(auto);
         auto.setOnCheckedChangeListener((b,x)->{
             getPreferences(0).edit().putBoolean("autoPaste",x).apply();
-            if(x)paste(true);
+            if(x)maybeAutoPaste();
         });
         card.addView(button("Medien suchen",true,this::inspect),full());
         status=text("",13,DIM,false);status.setVisibility(View.GONE);card.addView(status);
@@ -106,36 +112,48 @@ public final class MainActivity extends Activity {
     }
     private void inspect() { inspect(false); }
     private void inspect(boolean authenticated) {
-        if(inspecting) return;
+        SearchService.Search previous=SearchService.current();
+        if(previous!=null&&previous.running())return;
         String s=Links.fromText(link.getText());
         if(s.isEmpty()){link.setError("Füge einen gültigen HTTPS-Link ein.");return;}
-        link.setText(s);inspecting=true;results.removeAllViews();status.setVisibility(View.VISIBLE);status.setText(authenticated?"Suche mit Instagram-Anmeldung …":"Suche Medien …");status.setTextColor(DIM);
+        link.setText(s);
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(link.getWindowToken(),0);
-        resolver.execute(() -> {
-            try {
-                List<Engine.Item> found=Engine.inspect(getApplicationContext(),s,authenticated);
-                runOnUiThread(() -> {if(isDestroyed())return; inspecting=false;items=found;status.setVisibility(View.GONE);showItems();});
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if(isDestroyed())return;
-                    inspecting=false;
-                    String instagram=InstagramSession.post(s);
-                    if(!authenticated && !instagram.isEmpty() && InstagramSession.usable() && InstagramSession.retryWithAccount(e)) {
-                        link.setText(instagram);inspect(true);return;
-                    }
-                    status.setText(instagram.isEmpty()?DownloadService.safeFailure(e):InstagramSession.searchFailure(e,authenticated));status.setTextColor(RED);
-                    if(!instagram.isEmpty() && !InstagramSession.blocked(e)) {
-                        if(InstagramSession.usable() && !authenticated)
-                            results.addView(button("Mit Instagram-Anmeldung erneut suchen",true,()->{
-                                link.setText(instagram);inspect(true);
-                            }));
-                        results.addView(button("Bei Instagram anmelden",false,()->startActivityForResult(
-                            new Intent(this,InstagramLoginActivity.class).putExtra("instagramPost",instagram),44)));
-                    }
-                    results.addView(button("Beitrag im Browser öffnen",false,()->open(Uri.parse(s),false)));
-                });
-            }
-        });
+        SearchService.begin(this,s,authenticated);
+        promptNotifications();
+        renderSearch();
+    }
+    private void renderSearch() {
+        SearchService.Search search=SearchService.current();
+        if(search==null||search==shownSearch)return;
+        shownSearch=search;
+        results.removeAllViews();selections=new ArrayList<>();count=null;
+        if(search.running()) {
+            status.setVisibility(View.VISIBLE);status.setTextColor(DIM);
+            status.setText((search.authenticated()?"Suche mit Instagram-Anmeldung …":"Suche Medien …")+"\n"+search.url());
+            return;
+        }
+        items=search.items();
+        if(search.error().isEmpty()) {
+            status.setVisibility(View.VISIBLE);status.setTextColor(DIM);
+            status.setText("Ergebnisse für: "+search.url());showItems();return;
+        }
+        status.setVisibility(View.VISIBLE);status.setTextColor(RED);status.setText(search.error()+"\n"+search.url());
+        if(search.canLogin()) {
+            if(InstagramSession.usable()&&!search.authenticated())
+                results.addView(button("Mit Instagram-Anmeldung erneut suchen",true,()->{
+                    link.setText(search.url());inspect(true);
+                }));
+            results.addView(button("Bei Instagram anmelden",false,()->startActivityForResult(
+                new Intent(this,InstagramLoginActivity.class).putExtra("instagramPost",InstagramSession.post(search.url())),44)));
+        }
+        results.addView(button("Beitrag im Browser öffnen",false,()->open(Uri.parse(search.url()),false)));
+    }
+    private void promptNotifications() {
+        if(Build.VERSION.SDK_INT>=33&&!getPreferences(0).getBoolean("notificationPrompt",false)&&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
+            getPreferences(0).edit().putBoolean("notificationPrompt",true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},40);
+        }
     }
     private void showItems() {
         results.removeAllViews();selections=new ArrayList<>();
@@ -174,12 +192,8 @@ public final class MainActivity extends Activity {
             if(selected==0){toast("Wähle mindestens ein Medium.");return;}
             if(hiddenInvalid>0)toast("Bilder und GIFs haben keine Tonspur.");
             if(hiddenInvalid==selected)return;
-            if(Build.VERSION.SDK_INT>=33 && !getPreferences(0).getBoolean("notificationPrompt",false) &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
-                getPreferences(0).edit().putBoolean("notificationPrompt",true).apply();
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},40);
-            }
             DownloadService.kick(this);
+            promptNotifications();
             if(recordInHistory){historyKey="";tabs(true);}
         }),full());
         updateCount();
@@ -342,13 +356,20 @@ public final class MainActivity extends Activity {
     private void change(Jobs.Job j,String state){
         j.status=state;j.note="";Jobs.save(this);renderQueue();
     }
+    private void maybeAutoPaste() {
+        if(auto!=null&&auto.isChecked()&&!viewingHistory&&hasWindowFocus())paste(true);
+    }
     private void paste(boolean automatic) {
         try {
             ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
             ClipData data=cb.getPrimaryClip();
             String s=data==null||data.getItemCount()==0?"":Links.fromText(data.getItemAt(0).getText());
+            if(automatic&&shareInput) {
+                // A just-shared URL wins over whatever was already in the clipboard.
+                shareInput=false;if(!s.isEmpty())lastClipboard=s;return;
+            }
             if(s.isEmpty()){if(!automatic)toast("Kein HTTPS-Link in der Zwischenablage.");return;}
-            if(automatic && (shareInput || s.equals(lastClipboard) || link.length()>0))return;
+            if(automatic&&!ClipboardLinks.shouldPaste(s,lastClipboard))return;
             lastClipboard=s;link.setText(s);link.setSelection(s.length());
         } catch(SecurityException ignored) {}
     }
@@ -370,11 +391,10 @@ public final class MainActivity extends Activity {
             else toast("Instagram-Anmeldung vorhanden.");
         }
     }
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);}
-    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&auto!=null&&auto.isChecked())paste(true);}
-    @Override protected void onResume(){super.onResume();ui.post(tick);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);acceptShare(i);if(i.getBooleanExtra("openSearch",false)){tabs(false);renderSearch();}}
+    @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused)maybeAutoPaste();}
+    @Override protected void onResume(){super.onResume();ui.post(tick);ui.post(this::maybeAutoPaste);}
     @Override protected void onPause(){ui.removeCallbacks(tick);super.onPause();}
-    @Override protected void onDestroy(){resolver.shutdownNow();super.onDestroy();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("url",link.getText().toString());
         b.putString("clipboard",lastClipboard);b.putBoolean("shareInput",shareInput);b.putBoolean("history",viewingHistory);b.putString("historyKey",historyKey);}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
