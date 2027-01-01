@@ -63,8 +63,20 @@ final class Engine {
         List<Item> structured = Collections.emptyList();
         String host = URI.create(url).getHost().toLowerCase(Locale.ROOT);
         boolean instagram=!InstagramSession.post(url).isEmpty();
-        if (!authenticated && (host.equals("instagram.com") || host.endsWith(".instagram.com") ||
-            host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com"))) {
+        if(instagram) {
+            url=InstagramSession.post(url);
+            // Authenticated product metadata includes photos that the public video extractor can omit.
+            try {
+                structured=authenticated?instagramProduct(url):photos(url,false);
+                if(structured.stream().anyMatch(x->"image".equals(x.kind())))return structured;
+                structured=Collections.emptyList(); // video-only posts retain the best-format extractor
+            } catch(Exception e) {
+                if(InstagramSession.blocked(e)||InstagramSession.loginRequired(e))throw e;
+            }
+            if(!authenticated && URI.create(url).getPath().startsWith("/p/") && InstagramSession.usable())
+                return inspect(c,url,true);
+        }
+        if (!authenticated && !instagram && (host.equals("tiktok.com") || host.endsWith(".tiktok.com") || host.equals("x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com"))) {
             try { structured = photos(url); } catch (Exception ignored) {}
             if (structured.size() > 1 || (!structured.isEmpty() && host.endsWith("tiktok.com"))) return structured;
         }
@@ -93,13 +105,18 @@ final class Engine {
                 if(authenticated)item=item.usingInstagramSession();
                 choices.set(i,item);
             }
-            if (!choices.isEmpty()) return choices;
+            if (!choices.isEmpty()) {
+                // Incomplete yt-dlp playlist: retry the authorized post metadata, never silently keep just a subset.
+                if(instagram && entries!=null && (!authenticated || choices.size()!=entries.length()))
+                    throw new IOException("Keine herunterladbaren Medien: Instagram-Alben unvollständig.");
+                return choices;
+            }
         } catch (Exception e) { extractionError = e; }
         if (structured.isEmpty() && (!authenticated || (extractionError==null ||
             InstagramSession.retryWithAccount(extractionError) && !InstagramSession.loginRequired(extractionError)))) {
             try { structured = photos(url,authenticated); } catch (Exception ignored) {}
         }
-        if (!structured.isEmpty()) return structured;
+        if (!structured.isEmpty() && (!instagram || structured.stream().anyMatch(x->"image".equals(x.kind())))) return structured;
         if (extractionError != null) throw extractionError;
         throw new IOException("Keine herunterladbaren Medien gefunden.");
     }
@@ -110,7 +127,7 @@ final class Engine {
         String kind = "video";
         if (Links.isHttps(link)) {
             String t = Links.kind(link);
-            if ("image".equals(t)) {
+            if ("image".equals(t) && !instagram) {
                 list.add(new Item(o.optString("title","Bild"),source,link,t,0,"Originaldatei"));
                 return;
             }
@@ -119,7 +136,7 @@ final class Engine {
         if(instagram && (formats==null || formats.length()==0) &&
             (!Links.isHttps(link) || !Arrays.asList("video","audio").contains(Links.kind(link)))) {
             String image=instagramPhoto(o,source);
-            if(!image.isEmpty())list.add(new Item(o.optString("title","Bild"),source,image,"image",0,"Originaldatei"));
+            if(!image.isEmpty())list.add(new Item(o.optString("title","Bild"),source,image,"image",index,"Originaldatei"));
             return;
         }
         int height = 0;
@@ -157,25 +174,31 @@ final class Engine {
         String post=InstagramSession.post(source);
         if(post.isEmpty() || !URI.create(post).getPath().startsWith("/p/") ||
             media.optDouble("duration",0)>0 || media.optBoolean("has_drm"))return "";
-        JSONArray thumbs=media.optJSONArray("thumbnails");
-        if(thumbs==null)return "";
-        String best="";
-        long area=-1;
-        for(int i=0;i<thumbs.length();i++) {
-            JSONObject t=thumbs.optJSONObject(i);
-            if(t==null)continue;
-            String url=t.optString("url");
-            if(!instagramImageUrl(url))continue;
-            long score=(long)Math.max(1,t.optInt("width",1))*Math.max(1,t.optInt("height",1));
-            if(score>area){area=score;best=url;}
-        }
-        return best;
+        if(InstagramMedia.video(media))return "";
+        return InstagramMedia.image(media);
     }
 
     private static boolean instagramImageUrl(String url) {
-        if(!Links.isHttps(url)||!"image".equals(Links.kind(url)))return false;
-        String host=URI.create(url).getHost().toLowerCase(Locale.ROOT);
-        return host.endsWith(".cdninstagram.com") || host.endsWith(".fbcdn.net");
+        return InstagramMedia.cdn(url,"image");
+    }
+
+    private static List<Item> instagramProduct(String source) throws Exception {
+        String cookies=InstagramSession.webCookieHeader(source);
+        if(cookies.isEmpty())return Collections.emptyList();
+        String api="https://www.instagram.com/api/v1/media/"+InstagramMedia.numericId(source)+"/info/";
+        var r=Jsoup.connect(api).ignoreContentType(true).ignoreHttpErrors(true).followRedirects(false)
+            .timeout(12000).maxBodySize(8_000_000)
+            .userAgent("Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36")
+            .header("Cookie",cookies).header("Referer",source)
+            .header("Origin","https://www.instagram.com").header("X-IG-App-ID","936619743392459")
+            .header("X-ASBD-ID","359341").header("X-IG-WWW-Claim","0").execute();
+        if(r.statusCode()==429)throw new IOException("HTTP error 429");
+        if(r.statusCode()!=200)return Collections.emptyList();
+        JSONObject body=new JSONObject(r.body());
+        String message=body.optString("message");
+        if(message.equals("challenge_required")||message.equals("checkpoint_required")||message.contains("rate limit"))
+            throw new IOException(message);
+        return InstagramMedia.structured(body,source,"Instagram",true);
     }
 
     static String label(String url) {
@@ -186,14 +209,15 @@ final class Engine {
 
     private static List<Item> photos(String source) throws Exception {return photos(source,false);}
     private static List<Item> photos(String source, boolean authenticated) throws Exception {
-        var request=Jsoup.connect(source).timeout(8500).maxBodySize(3_000_000)
-            .followRedirects(false).userAgent("MediaDownloader/0.1");
+        var request=Jsoup.connect(source).timeout(8500).maxBodySize(8_000_000)
+            .followRedirects(false).ignoreHttpErrors(true).userAgent("MediaDownloader/0.1");
         if(authenticated) {
             String cookies=InstagramSession.webCookieHeader(source);
             if(cookies.isEmpty())return Collections.emptyList();
             request.header("Cookie",cookies);
         }
         var response=request.execute();
+        if(!InstagramSession.post(source).isEmpty() && response.statusCode()==429)throw new IOException("HTTP error 429");
         if(response.statusCode()!=200)return Collections.emptyList();
         Document d=response.parse();
         if(authenticated) {
@@ -201,6 +225,8 @@ final class Engine {
             if(page.isEmpty())page=InstagramSession.post(d.select("meta[property=og:url]").attr("content"));
             if(!source.replaceFirst("/$","").equals(page.replaceFirst("/$","")))return Collections.emptyList();
         }
+        if(!InstagramSession.post(source).isEmpty())
+            return InstagramMedia.html(d,source,authenticated);
         Element tiktok=d.getElementById("__UNIVERSAL_DATA_FOR_REHYDRATION__");
         if(tiktok!=null && URI.create(source).getHost().endsWith("tiktok.com")) {
             try {
@@ -319,6 +345,8 @@ final class Engine {
                 conn.setReadTimeout(9000);
                 conn.setInstanceFollowRedirects(false);
                 conn.setRequestProperty("Accept-Encoding","identity");
+                if(!InstagramSession.post(item.source).isEmpty() && InstagramMedia.cdn(url,item.kind))
+                    conn.setRequestProperty("Referer","https://www.instagram.com/");
                 if(old>0) conn.setRequestProperty("Range","bytes="+old+"-");
                 int http=conn.getResponseCode();
                 if(http==200 || http==206) break;
