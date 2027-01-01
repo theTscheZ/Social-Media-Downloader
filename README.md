@@ -17,7 +17,12 @@ die du herunterladen darfst. Keine Cloud, kein Konto für die App.
    Verlauf können nach einem erzwungenen App-Stopp nicht fortgesetzt werden.
 
 Das automatische Einfügen ist standardmäßig aus und liest die Zwischenablage
-nur bei aktivem App-Fenster. Audio wird in seinem verfügbaren Format gespeichert,
+nur bei aktivem App-Fenster. Beim Zurückkehren in die App oder zum Tab
+„Neuer Download“ wird ein neu kopierter gültiger Link eingefügt. Dieselbe
+Zwischenablage überschreibt keine manuell geänderte Eingabe. Suche und
+Downloads laufen als Vordergrunddienste weiter, auch wenn der Nutzer
+zwischen Apps wechselt; Android kann Prozesse bei erzwungenem Stopp beenden.
+Audio wird in seinem verfügbaren Format gespeichert,
 Videos bevorzugen die beste auf der Quelle abrufbare Kombination aus Bild und Ton.
 Direkte Bilder und GIFs werden nicht neu komprimiert. Bei pausierten Transfers
 werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vorn starten.
@@ -32,14 +37,17 @@ werden Teildateien behalten; eine Quelle ohne Bereichsunterstützung kann von vo
   einzelne Links, Auflösungen und Formate unzugänglich machen.
 - Mehrere abrufbare Medieneinträge werden einzeln angeboten. Zusätzlich werden
   öffentlich zugängliche TikTok-Fotoeinträge sowie strukturierte Bilddaten
-  ausgewertet. Das ist keine Garantie für vollständige X/Instagram-Karussells.
+  ausgewertet. Instagram-Karussells werden aus den zum Beitrag gehörenden
+  strukturierten Daten in Reihenfolge gelesen; die größte verfügbare,
+  unbeschnittene Bildquelle wird bevorzugt. Vorschaubilder und erkennbare
+  Teilkarussells gelten nicht als vollständiger Download.
 - Scheitert die Suche nach einem Instagram-Beitrag, kann man optional die echte
   Instagram-Anmeldeseite in einem separaten App-Webfenster öffnen. Die App
   speichert keine Passwörter und liest keine Sitzungen aus Chrome. Nur für einen
   bewusst gestarteten Versuch mit Anmeldung wird die Instagram-Sitzung lokal an
   den Extraktor übergeben. Unter „Konten“ kann man sich auch vorher anmelden.
-  Bei einer Login-Anforderung oder einer leeren Medienantwort wird mit dieser
-  Sitzung einmal erneut gesucht.
+  Bei einer Login-Anforderung, fehlenden oder unvollständigen Instagram-
+  Karusselldaten wird mit der vorhandenen Sitzung erneut gesucht.
   „Abmelden“ entfernt die Web-Sitzung aus der App.
   Andere Plattformen verwenden weiterhin die öffentliche Suche. Private oder
   DRM-geschützte Inhalte werden nicht als unterstützt ausgewiesen.
